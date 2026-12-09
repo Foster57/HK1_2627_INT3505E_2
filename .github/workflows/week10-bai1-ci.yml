@@ -1,0 +1,57 @@
+name: Week 10 - Bai 1 Flask API CI
+
+on:
+  push:
+    paths:
+      - "Week 10/Bai1/**"
+      - ".github/workflows/week10-bai1-ci.yml"
+  pull_request:
+    paths:
+      - "Week 10/Bai1/**"
+      - ".github/workflows/week10-bai1-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: "Week 10/Bai1"
+    env:
+      IMAGE_TAG: flask-api:${{ github.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "Week 10/Bai1/requirements.txt"
+
+      - name: Install dependencies and run unit tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest -v
+
+      - name: Build Docker image tagged with Git SHA
+        run: docker build --tag "$IMAGE_TAG" .
+
+      - name: Smoke test container /healthz
+        run: |
+          docker run --detach --name flask-api-smoke --publish 127.0.0.1:8000:8000 "$IMAGE_TAG"
+          curl --fail --silent --show-error --max-time 5 \
+            --retry 10 --retry-all-errors --retry-delay 1 \
+            http://127.0.0.1:8000/healthz
+
+      - name: Print container logs on failure
+        if: failure()
+        run: docker logs flask-api-smoke || true
+
+      - name: Clean up smoke test container
+        if: always()
+        run: docker rm --force flask-api-smoke 2>/dev/null || true
